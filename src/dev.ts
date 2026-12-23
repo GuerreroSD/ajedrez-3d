@@ -14,8 +14,12 @@ export function installDevTools(canvas: HTMLCanvasElement, camera: Camera): void
       pointerId: 1,
       bubbles: true,
     };
+    // OrbitControls captura el puntero, y con eventos simulados eso falla.
+    canvas.setPointerCapture = canvas.releasePointerCapture = () => {};
     canvas.dispatchEvent(new PointerEvent('pointerdown', init));
     canvas.dispatchEvent(new PointerEvent('pointerup', init));
+    Reflect.deleteProperty(canvas, 'setPointerCapture');
+    Reflect.deleteProperty(canvas, 'releasePointerCapture');
   };
   const jugar = async (moves: string, pause = 500) => {
     for (const move of moves.split(' ')) {

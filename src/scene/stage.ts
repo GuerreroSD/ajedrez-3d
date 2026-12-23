@@ -11,6 +11,8 @@ export interface Stage {
   camera: THREE.PerspectiveCamera;
   /** Pide un nuevo fotograma: solo se dibuja cuando algo cambia. */
   invalidate(): void;
+  /** Lleva la cámara al lado de las blancas o de las negras. */
+  viewFrom(color: 'w' | 'b', animate: boolean): void;
   /** `tick` recibe los segundos transcurridos y devuelve true mientras haya animación. */
   start(tick: (dt: number) => boolean): void;
 }
@@ -74,12 +76,34 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   }
 
   resize(true);
-  window.addEventListener('resize', () => resize());
+  new ResizeObserver(() => resize()).observe(canvas);
+
+  let turning: { from: number; delta: number; t: number } | null = null;
+  // Si la persona mueve la cámara, el giro automático se interrumpe.
+  controls.addEventListener('start', () => (turning = null));
+
+  function setAzimuth(theta: number): void {
+    const spherical = new THREE.Spherical().setFromVector3(camera.position);
+    spherical.theta = theta;
+    camera.position.setFromSpherical(spherical);
+  }
 
   return {
     scene,
     camera,
     invalidate() {
+      dirty = true;
+    },
+    viewFrom(color, animate) {
+      const target = color === 'w' ? 0 : Math.PI;
+      const from = controls.getAzimuthalAngle();
+      // Por el camino más corto.
+      const delta = Math.atan2(Math.sin(target - from), Math.cos(target - from));
+      if (animate && Math.abs(delta) > 0.01) turning = { from, delta, t: 0 };
+      else {
+        turning = null;
+        setAzimuth(target);
+      }
       dirty = true;
     },
     start(tick) {
@@ -89,6 +113,12 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         const dt = (now - last) / 1000;
         last = now;
         const animating = tick(dt);
+        if (turning) {
+          turning.t = Math.min(1, turning.t + dt / 0.9);
+          setAzimuth(turning.from + turning.delta * THREE.MathUtils.smootherstep(turning.t, 0, 1));
+          if (turning.t === 1) turning = null;
+          dirty = true;
+        }
         const moved = controls.update();
         if (!animating && !moved && !dirty) return;
         dirty = false;

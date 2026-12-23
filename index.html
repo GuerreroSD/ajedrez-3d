@@ -2,13 +2,24 @@
 <html lang="es">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#1b1d22" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>♞</text></svg>" />
     <title>Ajedrez 3D</title>
   </head>
   <body>
-    <canvas id="scene" aria-label="Tablero de ajedrez en 3D"></canvas>
-    <p id="status" role="status"></p>
+    <main class="stage">
+      <canvas id="scene" aria-label="Tablero de ajedrez en 3D"></canvas>
+      <p id="status" role="status"></p>
+    </main>
+    <aside class="panel">
+      <h1>Ajedrez 3D</h1>
+      <section class="player" id="player-top"></section>
+      <ol id="history" aria-label="Jugadas"></ol>
+      <section class="player" id="player-bottom"></section>
+      <nav id="actions" aria-label="Acciones"></nav>
+    </aside>
+    <div id="toasts" role="alert"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
