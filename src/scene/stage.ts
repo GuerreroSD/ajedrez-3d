@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const BACKGROUND = '#1b1d22';
 /** Radio que debe caber siempre en pantalla, también en móviles en vertical. */
-const FIT_RADIUS = 5.6;
+const FIT_RADIUS = 5;
 
 export interface Stage {
   scene: THREE.Scene;
