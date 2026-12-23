@@ -203,7 +203,8 @@ h1 {
   font-weight: 600;
 }
 
-#actions button:first-child {
+#actions button:first-child,
+#actions [data-action='online'] {
   grid-column: span 2;
 }
 
@@ -254,6 +255,17 @@ dialog p {
 
 .dialog-buttons button {
   padding: 9px 18px;
+}
+
+.link {
+  width: 100%;
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid #ffffff22;
+  border-radius: 9px;
+  background: var(--bg);
+  color: inherit;
+  font: inherit;
 }
 
 dialog .credits {

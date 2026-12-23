@@ -58,6 +58,8 @@ export async function openSettings(
       link('Stockfish.js 19', 'https://github.com/nmrugg/stockfish.js'),
       ' (GPL-3.0), ',
       link('Three.js', `${LICENSES}three.txt`),
+      ' (MIT), ',
+      link('PeerJS', `${LICENSES}peerjs.txt`),
       ' (MIT) y ',
       link('chess.js', `${LICENSES}chess.js.txt`),
       ' (BSD-2-Clause).',

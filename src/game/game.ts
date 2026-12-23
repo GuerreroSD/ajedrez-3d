@@ -23,7 +23,8 @@ export type EndReason =
   | 'material'
   | 'fifty'
   | 'timeout'
-  | 'resign';
+  | 'resign'
+  | 'agreement';
 
 export interface Outcome {
   /** null si son tablas. */
@@ -32,6 +33,15 @@ export interface Outcome {
 }
 
 export const opposite = (color: Color): Color => (color === 'w' ? 'b' : 'w');
+
+/** Interpreta una jugada como e2e4 o e7e8q. */
+export function parseLan(move: string): MoveInput {
+  return {
+    from: move.slice(0, 2) as Square,
+    to: move.slice(2, 4) as Square,
+    promotion: (move[4] as PromotionPiece | undefined) ?? undefined,
+  };
+}
 
 /** Estado y reglas de una partida. No sabe nada de gráficos ni de la interfaz. */
 export class Game {
@@ -112,6 +122,10 @@ export class Game {
     if (!this.outcome) this.declared = { winner: opposite(color), reason: 'resign' };
   }
 
+  agreeDraw(): void {
+    if (!this.outcome) this.declared = { winner: null, reason: 'agreement' };
+  }
+
   /** Se agota el tiempo de `color`. Son tablas si al rival solo le queda el rey. */
   flag(color: Color): void {
     if (this.outcome) return;
@@ -156,6 +170,16 @@ export class Game {
   static fromPgn(pgn: string, declared: Outcome | null = null): Game {
     const game = new Game();
     game.chess.loadPgn(pgn);
+    game.declared = declared;
+    return game;
+  }
+
+  /** Reproduce jugadas como e2e4 o e7e8q; null si alguna es ilegal. */
+  static fromMoves(moves: string[], declared: Outcome | null = null): Game | null {
+    const game = new Game();
+    for (const move of moves) {
+      if (!game.play(parseLan(move))) return null;
+    }
     game.declared = declared;
     return game;
   }

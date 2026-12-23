@@ -36,6 +36,11 @@ export function openDialog<T>(
   });
 }
 
+/** Cierra sin elegir el diálogo de esa clase, si está abierto. */
+export function closeDialog(className: string): void {
+  document.querySelector<HTMLDialogElement>(`dialog.${className}`)?.close();
+}
+
 /** Grupo de opciones excluyentes con aspecto de botones. */
 export function choice(name: string, legend: string, options: string[], checked: number) {
   const inputs = options.map((_, i) =>
@@ -55,8 +60,9 @@ export function ask<T>(
   title: string,
   text: string,
   buttons: { label: string; value: T; primary?: boolean }[],
+  className = '',
 ): Promise<T | null> {
-  return openDialog<T>({ label: title }, (close) => [
+  return openDialog<T>({ label: title, className }, (close) => [
     el('h2', {}, title),
     el('p', {}, text),
     el(

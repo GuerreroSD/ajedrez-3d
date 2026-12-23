@@ -37,6 +37,12 @@ export class Clock {
     this.running = null;
   }
 
+  /** Ajusta el tiempo de un jugador al que indica su propio reloj. */
+  set(color: Color, ms: number): void {
+    this.left[color] = ms;
+    if (this.running === color) this.since = this.now();
+  }
+
   addIncrement(color: Color): void {
     this.left[color] += this.control.increment * 1000;
   }

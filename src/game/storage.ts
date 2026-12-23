@@ -2,8 +2,8 @@ import type { TimeControl } from './clock';
 import { type Color, Game, type Outcome } from './game';
 
 export interface MatchConfig {
-  mode: 'human' | 'ai';
-  /** Color de la persona cuando juega contra la IA. */
+  mode: 'human' | 'ai' | 'online';
+  /** Color de la persona cuando juega contra la IA o por internet. */
   humanColor: Color;
   /** Índice dentro de LEVELS. */
   level: number;

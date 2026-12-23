@@ -5,6 +5,7 @@ export const COLOR_NAME: Record<Color, string> = { w: 'blancas', b: 'negras' };
 const REASONS: Record<EndReason, string> = {
   checkmate: 'por jaque mate',
   resign: 'por abandono',
+  agreement: 'de mutuo acuerdo',
   timeout: 'por tiempo',
   stalemate: 'por rey ahogado',
   repetition: 'por triple repetición',

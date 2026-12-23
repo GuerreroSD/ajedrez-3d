@@ -28,6 +28,7 @@ export class Panel {
       const glyph = el('span', { className: 'icon' }, icon);
       glyph.setAttribute('aria-hidden', 'true');
       const button = el('button', { onclick: run }, glyph, el('span', {}, label));
+      button.dataset.action = id;
       this.buttons.set(id, button);
       nav.append(button);
     }
@@ -35,6 +36,14 @@ export class Panel {
 
   setEnabled(id: string, enabled: boolean): void {
     this.buttons.get(id)!.disabled = !enabled;
+  }
+
+  setVisible(id: string, visible: boolean): void {
+    this.buttons.get(id)!.hidden = !visible;
+  }
+
+  setLabel(id: string, label: string): void {
+    this.buttons.get(id)!.lastElementChild!.textContent = label;
   }
 
   update(

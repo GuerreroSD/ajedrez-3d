@@ -4,6 +4,8 @@ import type { Color } from '../game/game';
 import type { MatchConfig } from '../game/storage';
 import { choice, el, openDialog } from './dialog';
 
+const MODES: MatchConfig['mode'][] = ['ai', 'human', 'online'];
+
 const TIMES: [string, TimeControl | null][] = [
   ['Sin reloj', null],
   ['3 min + 2 s', { base: 180, increment: 2 }],
@@ -17,8 +19,8 @@ export function askNewGame(current: MatchConfig): Promise<MatchConfig | null> {
     const mode = choice(
       'mode',
       'Rival',
-      ['Contra la IA', 'Dos jugadores'],
-      current.mode === 'ai' ? 0 : 1,
+      ['Contra la IA', 'Dos jugadores', 'Online'],
+      MODES.indexOf(current.mode),
     );
     const color = choice(
       'color',
@@ -37,9 +39,10 @@ export function askNewGame(current: MatchConfig): Promise<MatchConfig | null> {
     const rotateRow = el('label', { className: 'check' }, rotate, 'Girar el tablero en cada turno');
 
     const update = () => {
-      const ai = mode.value() === 0;
-      color.fieldset.hidden = level.fieldset.hidden = !ai;
-      rotateRow.hidden = ai;
+      const selected = MODES[mode.value()];
+      color.fieldset.hidden = selected === 'human';
+      level.fieldset.hidden = selected !== 'ai';
+      rotateRow.hidden = selected !== 'human';
     };
     mode.fieldset.addEventListener('change', update);
     update();
@@ -47,7 +50,7 @@ export function askNewGame(current: MatchConfig): Promise<MatchConfig | null> {
     const colors: Color[] = ['w', Math.random() < 0.5 ? 'w' : 'b', 'b'];
     const start = () =>
       close({
-        mode: mode.value() === 0 ? 'ai' : 'human',
+        mode: MODES[mode.value()],
         humanColor: colors[color.value()],
         level: level.value(),
         time: TIMES[time.value()][1],
