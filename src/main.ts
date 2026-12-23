@@ -11,7 +11,7 @@ import { Highlights } from './scene/highlights';
 import { createPicker } from './scene/picker';
 import { setPieceDetail } from './scene/pieces';
 import { PieceSet } from './scene/pieceSet';
-import { createStage } from './scene/stage';
+import { createStage, isSoftwareRendering } from './scene/stage';
 import { applyTheme } from './scene/themes';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { ask, toast } from './ui/dialog';
@@ -26,7 +26,10 @@ const AI_MIN_DELAY = 650;
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!;
 const statusLabel = document.querySelector<HTMLElement>('#status')!;
 
-const stage = createStage(canvas);
+const software = isSoftwareRendering();
+let settings = loadSettings(software);
+// El suavizado de bordes solo se puede elegir al crear la escena.
+const stage = createStage(canvas, settings.quality !== 'low');
 const board = createBoard();
 const pieces = new PieceSet();
 const highlights = new Highlights();
@@ -34,10 +37,9 @@ const effects = new Effects();
 const sounds = new Sounds();
 stage.scene.add(board, pieces.group, highlights.group, effects.group);
 
-let settings = loadSettings(stage.software);
 function useSettings(next: Settings): void {
   settings = next;
-  applyTheme(settings.theme, stage.scene);
+  applyTheme(settings.theme, stage.scene, settings.quality !== 'low');
   stage.setQuality(settings.quality);
   setPieceDetail(settings.quality === 'low' ? 0.55 : 1, pieces.group);
   sounds.enabled = settings.sound;
@@ -402,7 +404,7 @@ async function begin(): Promise<void> {
 }
 
 void begin();
-if (stage.software) {
+if (software) {
   toast('El navegador no usa la tarjeta gráfica: activa la aceleración por hardware para que vaya fluido.', {
     label: 'Entendido',
     run() {},
@@ -410,5 +412,5 @@ if (stage.software) {
 }
 
 if (import.meta.env.DEV) {
-  void import('./dev').then(({ installDevTools }) => installDevTools(canvas, stage.camera));
+  void import('./dev').then(({ installDevTools }) => installDevTools(canvas, stage));
 }

@@ -7,7 +7,7 @@ export interface Settings {
   sound: boolean;
 }
 
-const KEY = 'ajedrez3d.ajustes';
+const KEY = 'ajedrez3d.ajustes.v2';
 
 export function loadSettings(software: boolean): Settings {
   const touch = window.matchMedia('(pointer: coarse)').matches;

@@ -5,11 +5,27 @@ import { materials } from './themes';
 
 export type Quality = 'low' | 'medium' | 'high';
 
-const QUALITY: Record<Quality, { pixelRatio: number; shadow: number }> = {
-  low: { pixelRatio: 0.75, shadow: 0 },
-  medium: { pixelRatio: 1.5, shadow: 1024 },
-  high: { pixelRatio: 2, shadow: 2048 },
+const QUALITY: Record<Quality, { pixelRatio: number; shadow: number; reflections: boolean }> = {
+  low: { pixelRatio: 1, shadow: 0, reflections: false },
+  medium: { pixelRatio: 1.5, shadow: 1024, reflections: true },
+  high: { pixelRatio: 2, shadow: 2048, reflections: true },
 };
+
+/** Resolución relativa mientras hay movimiento; en reposo siempre se dibuja a tamaño completo. */
+const MOTION_SCALES = [1, 0.8, 0.65, 0.5, 0.4];
+const SLOW_FRAME = 1 / 45;
+/** Fotogramas lentos seguidos antes de bajar la resolución. */
+const SLOW_LIMIT = 4;
+
+/** true si el navegador dibuja con el procesador, sin tarjeta gráfica. */
+export function isSoftwareRendering(): boolean {
+  const gl = document.createElement('canvas').getContext('webgl2');
+  if (!gl) return false;
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  gl.getExtension('WEBGL_lose_context')?.loseContext();
+  return /basic render|swiftshader|llvmpipe|software/i.test(gpu);
+}
 
 /** Radio que debe caber siempre en pantalla, también en móviles en vertical. */
 const FIT_RADIUS = 5;
@@ -17,8 +33,7 @@ const FIT_RADIUS = 5;
 export interface Stage {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
-  /** true si el navegador dibuja con el procesador, sin tarjeta gráfica. */
-  software: boolean;
+  renderer: THREE.WebGLRenderer;
   setQuality(quality: Quality): void;
   /** Pide un nuevo fotograma: solo se dibuja cuando algo cambia. */
   invalidate(): void;
@@ -28,24 +43,24 @@ export interface Stage {
   start(tick: (dt: number) => boolean): void;
 }
 
-export function createStage(canvas: HTMLCanvasElement): Stage {
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+export function createStage(canvas: HTMLCanvasElement, antialias: boolean): Stage {
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias });
   renderer.shadowMap.enabled = true;
+  // Girar la cámara no cambia las sombras: solo se recalculan al moverse una pieza.
+  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-
-  const gl = renderer.getContext();
-  const info = gl.getExtension('WEBGL_debug_renderer_info');
-  const gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
-  const software = /basic render|swiftshader|llvmpipe|software/i.test(gpu);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color();
   scene.fog = new THREE.Fog('#000', 25, 60);
 
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const reflections = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
   scene.environmentIntensity = 0.45;
   pmrem.dispose();
+  // Sustituye a los reflejos en calidad baja: cuesta mucho menos por píxel.
+  const ambient = new THREE.HemisphereLight('#fff4e2', '#6b5a4c', 1.5);
+  scene.add(ambient);
 
   const sun = new THREE.DirectionalLight('#fff1dc', 2.6);
   sun.position.set(-6, 11, 5);
@@ -71,11 +86,31 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
 
   let dirty = true;
   let maxPixelRatio = 1;
+  let motionLevel = 0;
+  let reducedNow = false;
+  let slowFrames = 0;
+
+  function applyPixelRatio(moving: boolean): void {
+    reducedNow = moving && motionLevel > 0;
+    const scale = reducedNow ? MOTION_SCALES[motionLevel] : 1;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio) * scale);
+  }
+
+  /** Si los fotogramas tardan demasiado, baja la resolución durante el movimiento. */
+  function adapt(dt: number): void {
+    if (dt > 0.3) return; // Pestaña oculta o pausa del sistema, no lentitud.
+    slowFrames = dt > SLOW_FRAME ? slowFrames + 1 : 0;
+    if (slowFrames >= SLOW_LIMIT && motionLevel < MOTION_SCALES.length - 1) {
+      motionLevel++;
+      slowFrames = 0;
+      applyPixelRatio(true);
+    }
+  }
 
   function resize(initial = false): void {
     const { clientWidth: width, clientHeight: height } = canvas;
     if (width === 0 || height === 0) return;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio));
+    applyPixelRatio(false);
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
@@ -104,10 +139,14 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
   return {
     scene,
     camera,
-    software,
+    renderer,
     setQuality(quality) {
-      const { pixelRatio, shadow } = QUALITY[quality];
+      const { pixelRatio, shadow, reflections: reflect } = QUALITY[quality];
       maxPixelRatio = pixelRatio;
+      motionLevel = quality === 'low' ? 2 : 0;
+      scene.environment = reflect ? reflections : null;
+      ambient.visible = !reflect;
+      renderer.shadowMap.needsUpdate = true;
       sun.castShadow = shadow > 0;
       if (shadow > 0) sun.shadow.mapSize.set(shadow, shadow);
       // Obliga a recrear el mapa de sombras con el tamaño nuevo.
@@ -117,6 +156,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     invalidate() {
       dirty = true;
+      renderer.shadowMap.needsUpdate = true;
     },
     viewFrom(color, animate) {
       const target = color === 'w' ? 0 : Math.PI;
@@ -133,6 +173,7 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     },
     start(tick) {
       let last = performance.now();
+      let wasMoving = false;
       renderer.setAnimationLoop(() => {
         const now = performance.now();
         const dt = (now - last) / 1000;
@@ -147,7 +188,16 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
         // La misma inercia con pocos o muchos fotogramas por segundo.
         controls.dampingFactor = 1 - 0.95 ** (dt * 60);
         const moved = controls.update();
-        if (!animating && !moved && !dirty) return;
+        const moving = animating || moved || turning !== null;
+        if (!moving && !dirty && !reducedNow) {
+          wasMoving = false;
+          return;
+        }
+        if (animating) renderer.shadowMap.needsUpdate = true;
+        // El primer fotograma tras una pausa no mide nada útil.
+        if (moving && wasMoving) adapt(dt);
+        if (moving !== reducedNow && motionLevel > 0) applyPixelRatio(moving);
+        wasMoving = moving;
         dirty = false;
         renderer.render(scene, camera);
       });

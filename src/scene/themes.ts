@@ -62,25 +62,29 @@ export const THEMES = {
 export type ThemeName = keyof typeof THEMES;
 
 /** Materiales compartidos por toda la escena; cambiar de tema solo los modifica. */
-export const materials: Record<Part, THREE.MeshPhysicalMaterial> = {
+export const materials = {
   lightSquare: new THREE.MeshPhysicalMaterial(),
   darkSquare: new THREE.MeshPhysicalMaterial(),
   frame: new THREE.MeshPhysicalMaterial(),
   w: new THREE.MeshPhysicalMaterial(),
   b: new THREE.MeshPhysicalMaterial(),
-  table: new THREE.MeshPhysicalMaterial(),
+  // Ocupa casi toda la pantalla: conviene el material más barato.
+  table: new THREE.MeshLambertMaterial(),
 };
 
 export const labelColor = new THREE.Color();
 
-export function applyTheme(name: ThemeName, scene: THREE.Scene): void {
+export function applyTheme(name: ThemeName, scene: THREE.Scene, shiny: boolean): void {
   const theme: Theme = THEMES[name];
   for (const [part, finish] of Object.entries(theme.finishes) as [Part, Finish][]) {
     const material = materials[part];
     material.color.set(finish.color);
-    material.roughness = finish.roughness;
-    material.clearcoat = finish.clearcoat ?? 0;
-    material.clearcoatRoughness = 0.25;
+    if (material instanceof THREE.MeshPhysicalMaterial) {
+      material.roughness = finish.roughness;
+      // El barniz es una segunda capa de brillo: se omite en calidad baja.
+      material.clearcoat = shiny ? (finish.clearcoat ?? 0) : 0;
+      material.clearcoatRoughness = 0.25;
+    }
     material.map = finish.texture ? getTexture(finish.texture) : null;
     material.needsUpdate = true;
   }
