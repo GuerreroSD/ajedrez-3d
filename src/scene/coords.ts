@@ -1,3 +1,6 @@
+import { Vector3 } from 'three';
+import type { Square } from '../game/game';
+
 /** Conversión entre casillas ("e4") y posiciones 3D. Cada casilla mide 1 unidad. */
 export const FILES = 'abcdefgh';
 
@@ -9,6 +12,11 @@ export function gridToWorld(file: number, rank: number): { x: number; z: number 
   return { x: file - 3.5, z: 3.5 - rank };
 }
 
-export function squareName(file: number, rank: number): string {
-  return `${FILES[file]}${rank + 1}`;
+export function squareName(file: number, rank: number): Square {
+  return `${FILES[file]}${rank + 1}` as Square;
+}
+
+export function squareToWorld(square: Square): Vector3 {
+  const { x, z } = gridToWorld(FILES.indexOf(square[0]), Number(square[1]) - 1);
+  return new Vector3(x, BOARD_TOP, z);
 }

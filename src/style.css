@@ -12,3 +12,63 @@ body {
   height: 100dvh;
   touch-action: none;
 }
+
+body {
+  color: #f1e9dc;
+  font-family: 'Segoe UI', system-ui, sans-serif;
+}
+
+#status {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  margin: 0;
+  padding: 8px 18px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #121318cc;
+  pointer-events: none;
+}
+
+.promotion {
+  padding: 14px;
+  border: 1px solid #ffffff22;
+  border-radius: 14px;
+  background: #23262e;
+}
+
+.promotion::backdrop {
+  background: #0006;
+}
+
+.promotion[open] {
+  display: flex;
+  gap: 8px;
+}
+
+.promotion button {
+  display: grid;
+  justify-items: center;
+  min-width: 72px;
+  padding: 8px;
+  border: 0;
+  border-radius: 10px;
+  background: #343945;
+  color: #f1e9dc;
+  font: inherit;
+  cursor: pointer;
+}
+
+.promotion button:hover,
+.promotion button:focus-visible {
+  background: #4b5262;
+}
+
+.promotion .glyph {
+  font-size: 44px;
+  line-height: 1.1;
+}
+
+.promotion-b .glyph {
+  color: #17110e;
+}
