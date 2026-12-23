@@ -36,6 +36,20 @@ export function openDialog<T>(
   });
 }
 
+/** Grupo de opciones excluyentes con aspecto de botones. */
+export function choice(name: string, legend: string, options: string[], checked: number) {
+  const inputs = options.map((_, i) =>
+    el('input', { type: 'radio', name, value: String(i), defaultChecked: i === checked }),
+  );
+  const fieldset = el(
+    'fieldset',
+    {},
+    el('legend', {}, legend),
+    ...options.map((text, i) => el('label', {}, inputs[i], el('span', {}, text))),
+  );
+  return { fieldset, value: () => inputs.findIndex((input) => input.checked) };
+}
+
 /** Mensaje con botones; cada botón devuelve su valor. */
 export function ask<T>(
   title: string,

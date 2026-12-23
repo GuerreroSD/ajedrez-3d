@@ -1,10 +1,14 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { materials } from './themes';
 
 export type PieceType = 'p' | 'n' | 'b' | 'r' | 'q' | 'k';
 export type PieceColor = 'w' | 'b';
 
-const RADIAL_SEGMENTS = 64;
+/** 1 es el detalle normal; con menos, las curvas usan menos tramos. */
+let detail = 1;
+const segments = (count: number) => Math.max(4, Math.round(count * detail));
+
 const CORNER = 0.006;
 
 /** Contorno (radio, altura) que se tornea alrededor del eje vertical, de abajo arriba. */
@@ -34,7 +38,7 @@ class Profile {
   }
 
   /** Curva cuadrática con punto de control. */
-  curve(cr: number, cy: number, r: number, y: number, steps = 18): this {
+  curve(cr: number, cy: number, r: number, y: number, steps = segments(9)): this {
     const curve = new THREE.QuadraticBezierCurve(
       this.last.clone(),
       new THREE.Vector2(cr, cy),
@@ -47,8 +51,9 @@ class Profile {
   /** Anillo redondeado que sobresale `bulge` y sube `height`. */
   bead(bulge: number, height: number): this {
     const { x, y } = this.last;
-    for (let i = 1; i <= 12; i++) {
-      const a = (i / 12) * Math.PI;
+    const steps = segments(6);
+    for (let i = 1; i <= steps; i++) {
+      const a = (i / steps) * Math.PI;
       this.points.push(
         new THREE.Vector2(x + Math.sin(a) * bulge, y + ((1 - Math.cos(a)) / 2) * height),
       );
@@ -57,7 +62,7 @@ class Profile {
   }
 
   /** Esfera (o elipsoide) que termina en el eje. */
-  dome(radius: number, height: number, steps = 28): this {
+  dome(radius: number, height: number, steps = segments(14)): this {
     const start = this.last.clone();
     const a0 = Math.asin(Math.min(1, start.x / radius));
     const half = height / (1 + Math.cos(a0));
@@ -72,7 +77,7 @@ class Profile {
   }
 
   build(): THREE.BufferGeometry {
-    return new THREE.LatheGeometry(this.points, RADIAL_SEGMENTS);
+    return new THREE.LatheGeometry(this.points, segments(40));
   }
 }
 
@@ -87,8 +92,8 @@ function pedestal(radius: number): Profile {
 }
 
 function merge(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-  const flat = parts.map((part) => (part.index ? part.toNonIndexed() : part));
-  const merged = mergeGeometries(flat)!;
+  const indexed = parts.map((part) => (part.index ? part : mergeVertices(part)));
+  const merged = mergeGeometries(indexed)!;
   merged.computeBoundingBox();
   return merged;
 }
@@ -125,7 +130,7 @@ function rook(): THREE.BufferGeometry {
     const merlon = new THREE.ExtrudeGeometry(shape, {
       depth: 0.1,
       bevelEnabled: false,
-      curveSegments: 10,
+      curveSegments: 5,
     });
     merlon.rotateX(-Math.PI / 2);
     merlon.translate(0, 0.925, 0);
@@ -137,8 +142,8 @@ function rook(): THREE.BufferGeometry {
 function bishop(): THREE.BufferGeometry {
   const headStart = 0.86;
   const head = new Profile(0.1, headStart);
-  head.dome(0.165, 0.36, 90);
-  const mitre = new THREE.LatheGeometry(head.points, 160);
+  head.dome(0.165, 0.36, segments(48));
+  const mitre = new THREE.LatheGeometry(head.points, segments(72));
 
   // Corte inclinado de la mitra: se hunden los vértices cercanos a un plano.
   const pos = mitre.attributes.position;
@@ -162,7 +167,7 @@ function bishop(): THREE.BufferGeometry {
     .bead(0.02, 0.05)
     .line(0, 0.866)
     .build();
-  const tip = new THREE.SphereGeometry(0.045, 24, 16);
+  const tip = new THREE.SphereGeometry(0.045, 14, 9);
   tip.translate(0, 1.24, 0);
   return merge([body, mitre, tip]);
 }
@@ -182,11 +187,11 @@ function queen(): THREE.BufferGeometry {
   const parts = [body];
   for (let i = 0; i < 9; i++) {
     const a = (i / 9) * Math.PI * 2;
-    const pearl = new THREE.SphereGeometry(0.042, 20, 14);
+    const pearl = new THREE.SphereGeometry(0.042, 10, 7);
     pearl.translate(Math.cos(a) * 0.203, 1.355, Math.sin(a) * 0.203);
     parts.push(pearl);
   }
-  const top = new THREE.SphereGeometry(0.06, 24, 18);
+  const top = new THREE.SphereGeometry(0.06, 16, 11);
   top.translate(0, 1.47, 0);
   parts.push(top);
   return merge(parts);
@@ -218,7 +223,7 @@ function king(): THREE.BufferGeometry {
     depth: 0.035,
     bevelSize: 0.008,
     bevelThickness: 0.01,
-    bevelSegments: 3,
+    bevelSegments: 1,
   });
   crossGeometry.translate(0, 1.62, -0.0175);
   return merge([body, crossGeometry]);
@@ -251,8 +256,8 @@ function knight(): THREE.BufferGeometry {
     bevelSize: 0.035,
     bevelThickness: 0.06,
     bevelOffset: -0.03,
-    bevelSegments: 8,
-    curveSegments: 16,
+    bevelSegments: segments(5),
+    curveSegments: segments(9),
   });
   head.translate(0, 0, -depth / 2);
 
@@ -266,7 +271,7 @@ function knight(): THREE.BufferGeometry {
 
   const parts = [base, head];
   for (const side of [-1, 1]) {
-    const eye = new THREE.SphereGeometry(0.026, 16, 12);
+    const eye = new THREE.SphereGeometry(0.026, 8, 6);
     eye.translate(0.17, 0.68, side * 0.118);
     parts.push(eye);
   }
@@ -285,7 +290,7 @@ const BUILDERS: Record<PieceType, () => THREE.BufferGeometry> = {
   k: king,
 };
 
-const geometries = new Map<PieceType, THREE.BufferGeometry>();
+let geometries = new Map<PieceType, THREE.BufferGeometry>();
 
 function geometryFor(type: PieceType): THREE.BufferGeometry {
   let geometry = geometries.get(type);
@@ -296,25 +301,22 @@ function geometryFor(type: PieceType): THREE.BufferGeometry {
   return geometry;
 }
 
-export const pieceMaterials: Record<PieceColor, THREE.MeshPhysicalMaterial> = {
-  w: new THREE.MeshPhysicalMaterial({
-    color: '#ecdcbc',
-    roughness: 0.38,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.3,
-  }),
-  b: new THREE.MeshPhysicalMaterial({
-    color: '#2b1d18',
-    roughness: 0.34,
-    clearcoat: 0.5,
-    clearcoatRoughness: 0.25,
-  }),
-};
-
 export function createPiece(type: PieceType, color: PieceColor): THREE.Mesh {
-  const piece = new THREE.Mesh(geometryFor(type), pieceMaterials[color]);
+  const piece = new THREE.Mesh(geometryFor(type), materials[color]);
+  piece.userData.type = type;
   piece.castShadow = true;
   piece.receiveShadow = true;
   if (color === 'b') piece.rotation.y = Math.PI;
   return piece;
+}
+
+/** Cambia el detalle de las mallas, también en las piezas que ya están en el tablero. */
+export function setPieceDetail(value: number, pieces: THREE.Object3D): void {
+  if (value === detail) return;
+  detail = value;
+  for (const geometry of geometries.values()) geometry.dispose();
+  geometries = new Map();
+  pieces.traverse((object) => {
+    if (object.userData.type) (object as THREE.Mesh).geometry = geometryFor(object.userData.type);
+  });
 }

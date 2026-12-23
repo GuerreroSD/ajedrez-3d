@@ -2,7 +2,7 @@ import { LEVELS } from '../ai/levels';
 import type { TimeControl } from '../game/clock';
 import type { Color } from '../game/game';
 import type { MatchConfig } from '../game/storage';
-import { el, openDialog } from './dialog';
+import { choice, el, openDialog } from './dialog';
 
 const TIMES: [string, TimeControl | null][] = [
   ['Sin reloj', null],
@@ -11,20 +11,6 @@ const TIMES: [string, TimeControl | null][] = [
   ['10 min + 5 s', { base: 600, increment: 5 }],
   ['15 min + 10 s', { base: 900, increment: 10 }],
 ];
-
-/** Grupo de opciones excluyentes con aspecto de botones. */
-function choice(name: string, legend: string, options: string[], checked: number) {
-  const inputs = options.map((_, i) =>
-    el('input', { type: 'radio', name, value: String(i), defaultChecked: i === checked }),
-  );
-  const fieldset = el(
-    'fieldset',
-    {},
-    el('legend', {}, legend),
-    ...options.map((text, i) => el('label', {}, inputs[i], el('span', {}, text))),
-  );
-  return { fieldset, value: () => inputs.findIndex((input) => input.checked) };
-}
 
 export function askNewGame(current: MatchConfig): Promise<MatchConfig | null> {
   return openDialog<MatchConfig>({ className: 'new-game', label: 'Nueva partida' }, (close) => {

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { BOARD_TOP, FILES, gridToWorld, squareName } from './coords';
+import { materials } from './themes';
 
 const SQUARE_HEIGHT = 0.1;
 const FRAME_WIDTH = 0.6;
@@ -9,7 +10,7 @@ function createLabel(text: string): THREE.Mesh {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#e8cfa0';
+  ctx.fillStyle = '#fff';
   ctx.font = '600 88px Georgia, serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -24,6 +25,7 @@ function createLabel(text: string): THREE.Mesh {
   );
   label.rotation.x = -Math.PI / 2;
   label.receiveShadow = true;
+  label.userData.label = true; // El tema le da color.
   return label;
 }
 
@@ -32,12 +34,21 @@ export function createBoard(): THREE.Group {
   board.name = 'board';
 
   // Casillas: cada una guarda su nombre para poder seleccionarla en la fase 3.
-  const geometry = new THREE.BoxGeometry(1, SQUARE_HEIGHT, 1);
-  const light = new THREE.MeshStandardMaterial({ color: '#e6cda3', roughness: 0.45 });
-  const dark = new THREE.MeshStandardMaterial({ color: '#7a4a2b', roughness: 0.45 });
+  // Varios recortes de la textura evitan que todas parezcan iguales.
+  const geometries = Array.from({ length: 11 }, (_, i) => {
+    const geometry = new THREE.BoxGeometry(1, SQUARE_HEIGHT, 1);
+    const uv = geometry.attributes.uv;
+    for (let k = 0; k < uv.count; k++) {
+      uv.setXY(k, uv.getX(k) * 0.4 + i * 0.37, uv.getY(k) * 0.4 + i * 0.61);
+    }
+    return geometry;
+  });
   for (let rank = 0; rank < 8; rank++) {
     for (let file = 0; file < 8; file++) {
-      const square = new THREE.Mesh(geometry, (file + rank) % 2 === 0 ? dark : light);
+      const square = new THREE.Mesh(
+        geometries[(file * 3 + rank * 5) % geometries.length],
+        (file + rank) % 2 === 0 ? materials.darkSquare : materials.lightSquare,
+      );
       const { x, z } = gridToWorld(file, rank);
       square.position.set(x, BOARD_TOP - SQUARE_HEIGHT / 2, z);
       square.receiveShadow = true;
@@ -48,9 +59,8 @@ export function createBoard(): THREE.Group {
   }
 
   // Marco macizo: queda bajo las casillas y sobresale por los lados.
-  const wood = new THREE.MeshStandardMaterial({ color: '#4a2a17', roughness: 0.5 });
   const outer = 8 + FRAME_WIDTH * 2;
-  const base = new THREE.Mesh(new THREE.BoxGeometry(outer, FRAME_HEIGHT, outer), wood);
+  const base = new THREE.Mesh(new THREE.BoxGeometry(outer, FRAME_HEIGHT, outer), materials.frame);
   base.position.y = BOARD_TOP - 0.03 - FRAME_HEIGHT / 2;
   base.castShadow = true;
   base.receiveShadow = true;

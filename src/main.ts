@@ -1,19 +1,25 @@
 import './style.css';
+import { Sounds } from './audio/sounds';
 import { Engine } from './ai/engine';
 import { HINT_LEVEL, LEVELS } from './ai/levels';
 import { Clock } from './game/clock';
 import { type Color, Game, type MoveInput, opposite, type Square } from './game/game';
 import { DEFAULT_CONFIG, loadMatch, type MatchConfig, saveMatch } from './game/storage';
 import { createBoard } from './scene/board';
+import { Effects } from './scene/effects';
 import { Highlights } from './scene/highlights';
 import { createPicker } from './scene/picker';
+import { setPieceDetail } from './scene/pieces';
 import { PieceSet } from './scene/pieceSet';
 import { createStage } from './scene/stage';
+import { applyTheme } from './scene/themes';
+import { loadSettings, saveSettings, type Settings } from './settings';
 import { ask, toast } from './ui/dialog';
 import { COLOR_NAME, statusText } from './ui/messages';
 import { askNewGame } from './ui/newGame';
 import { Panel } from './ui/panel';
 import { askPromotion } from './ui/promotion';
+import { openSettings } from './ui/settingsDialog';
 
 const AI_MIN_DELAY = 650;
 
@@ -24,7 +30,28 @@ const stage = createStage(canvas);
 const board = createBoard();
 const pieces = new PieceSet();
 const highlights = new Highlights();
-stage.scene.add(board, pieces.group, highlights.group);
+const effects = new Effects();
+const sounds = new Sounds();
+stage.scene.add(board, pieces.group, highlights.group, effects.group);
+
+let settings = loadSettings(stage.software);
+function useSettings(next: Settings): void {
+  settings = next;
+  applyTheme(settings.theme, stage.scene);
+  stage.setQuality(settings.quality);
+  setPieceDetail(settings.quality === 'low' ? 0.55 : 1, pieces.group);
+  sounds.enabled = settings.sound;
+  stage.invalidate();
+}
+useSettings(settings);
+function changeSettings(next: Settings): void {
+  useSettings(next);
+  sounds.unlock();
+  saveSettings(next);
+}
+for (const event of ['pointerdown', 'keydown']) {
+  window.addEventListener(event, () => sounds.unlock());
+}
 
 const engine = new Engine(
   `${import.meta.env.BASE_URL}engine/stockfish-19-lite-single.js`,
@@ -47,6 +74,7 @@ const panel = new Panel([
   { id: 'flip', icon: '⇅', label: 'Girar', run: () => look(opposite(side)) },
   { id: 'resign', icon: '⚑', label: 'Rendirse', run: () => void resign() },
   { id: 'pgn', icon: '⭳', label: 'PGN', run: () => void exportPgn() },
+  { id: 'settings', icon: '⚙\uFE0E', label: 'Ajustes', run: () => void openSettings(settings, changeSettings) },
 ]);
 
 // ---------------------------------------------------------------- Estado y vista
@@ -143,6 +171,17 @@ function play(input: MoveInput): boolean {
   if (!move) return false;
   if (started) clock?.addIncrement(move.color);
   pieces.apply(game.position(), input);
+  if (move.captured) {
+    // Al paso, el peón capturado no está en la casilla de destino.
+    const square = move.isEnPassant() ? ((move.to[0] + move.from[1]) as Square) : move.to;
+    effects.capture(square, opposite(move.color));
+  }
+  sounds.play(move.captured ? 'capture' : 'move', 0.3);
+  if (game.inCheck) {
+    effects.check(game.kingSquare(game.turn)!);
+    if (!game.outcome) sounds.play('check', 0.4);
+  }
+  if (game.outcome?.reason === 'checkmate') pieces.topple(game.kingSquare(game.turn)!);
   changed();
   return true;
 }
@@ -213,6 +252,7 @@ function undo(): void {
   const count = undoCount();
   if (count === 0) return;
   engine.stop();
+  effects.clear();
   for (let i = 0; i < count; i++) {
     const move = game.undo()!;
     // Con dos jugadas, solo la última puede servir de guía a la animación.
@@ -237,7 +277,8 @@ async function resign(): Promise<void> {
 
 async function announce(): Promise<void> {
   const at = revision;
-  await new Promise((resolve) => setTimeout(resolve, 900));
+  sounds.play('end', 0.5);
+  await new Promise((resolve) => setTimeout(resolve, 1600));
   if (at !== revision || document.querySelector('dialog')) return;
   const winner = game.outcome!.winner;
   const title =
@@ -259,6 +300,7 @@ async function newMatch(): Promise<void> {
   const next = await askNewGame(config);
   if (!next) return;
   engine.stop();
+  effects.clear();
   config = next;
   game = new Game();
   clock = config.time ? new Clock(config.time) : null;
@@ -342,7 +384,10 @@ async function begin(): Promise<void> {
   }
   pieces.apply(game.position(), undefined, false);
   look(config.mode === 'ai' ? config.humanColor : 'w', false);
-  stage.start((dt) => pieces.tick(dt));
+  stage.start((dt) => {
+    const moving = pieces.tick(dt);
+    return effects.tick(dt) || moving;
+  });
 
   if (!saved || game.outcome || game.history.length === 0) {
     await newMatch();
@@ -357,6 +402,12 @@ async function begin(): Promise<void> {
 }
 
 void begin();
+if (stage.software) {
+  toast('El navegador no usa la tarjeta gráfica: activa la aceleración por hardware para que vaya fluido.', {
+    label: 'Entendido',
+    run() {},
+  });
+}
 
 if (import.meta.env.DEV) {
   void import('./dev').then(({ installDevTools }) => installDevTools(canvas, stage.camera));

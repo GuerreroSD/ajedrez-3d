@@ -26,6 +26,7 @@ export class PieceSet {
   readonly group = new THREE.Group();
   private entries = new Map<Square, Entry>();
   private tweens: Tween[] = [];
+  private toppled: { mesh: THREE.Mesh; square: Square } | null = null;
 
   /**
    * Lleva las piezas a `target`. `hint` indica la jugada (o su inversa al deshacer)
@@ -33,6 +34,7 @@ export class PieceSet {
    */
   apply(target: Position, hint?: { from: Square; to: Square }, animate = true): void {
     this.finishAll();
+    this.standUp();
     const old = this.entries;
     const next = new Map<Square, Entry>();
     const missing = new Map(target);
@@ -88,6 +90,28 @@ export class PieceSet {
     for (const [square, entry] of next) entry.mesh.userData.square = square;
     this.entries = next;
     if (!animate) this.finishAll();
+  }
+
+  /** Tumba el rey vencido; la siguiente posición lo vuelve a levantar. */
+  topple(square: Square): void {
+    const mesh = this.entries.get(square)?.mesh;
+    if (!mesh) return;
+    this.toppled = { mesh, square };
+    this.tweens.push({
+      elapsed: 0,
+      delay: 0.5,
+      duration: 0.7,
+      update: (t) => tilt(mesh, t * t),
+      finish: () => tilt(mesh, 1),
+    });
+  }
+
+  private standUp(): void {
+    if (!this.toppled) return;
+    const { mesh, square } = this.toppled;
+    mesh.rotation.z = 0;
+    mesh.position.copy(squareToWorld(square));
+    this.toppled = null;
   }
 
   /** Avanza las animaciones; devuelve true si algo sigue moviéndose. */
@@ -161,4 +185,11 @@ export class PieceSet {
 
 function same(a: PieceInfo, b: PieceInfo): boolean {
   return a.type === b.type && a.color === b.color;
+}
+
+/** Inclina la pieza hasta apoyarla de lado: `t` va de 0 a 1. */
+function tilt(mesh: THREE.Mesh, t: number): void {
+  const angle = t * Math.PI * 0.46;
+  mesh.rotation.z = angle;
+  mesh.position.y = Math.sin(angle) * 0.36; // Radio de la base del rey.
 }
