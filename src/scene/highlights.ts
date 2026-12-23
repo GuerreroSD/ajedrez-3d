@@ -30,10 +30,14 @@ const MATERIALS = {
   last: material('#e8c33a', 0.36),
   selected: material('#5ac46a', 0.6),
   move: material('#2f9e4f', 0.8),
+  /** Deja ver la marca a través de una pieza que la tape. */
+  ghost: material('#2f9e4f', 0.4),
   capture: material('#e0452f', 0.9),
   check: material('#ff2d1a', 0.6),
   hint: material('#3f9cff', 0.6),
 };
+
+MATERIALS.ghost.depthTest = false;
 
 /** Marcas sobre las casillas: selección, jugadas legales, última jugada, jaque y pista. */
 export class Highlights {
@@ -62,6 +66,7 @@ export class Highlights {
     add(state.hint ?? [], SQUARE, MATERIALS.hint);
     add([state.selected], SQUARE, MATERIALS.selected);
     add(state.quiet ?? [], DOT, MATERIALS.move);
+    add(state.quiet ?? [], DOT, MATERIALS.ghost);
     add(state.captures ?? [], RING, MATERIALS.capture);
   }
 }

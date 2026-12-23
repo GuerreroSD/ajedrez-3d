@@ -13,7 +13,7 @@ export type Message =
   | { t: 'hello'; token: string; round: number; state: State }
   | { t: 'sync'; round: number; color: Color; time: TimeControl | null; state: State }
   | { t: 'move'; round: number; ply: number; move: string; left: number | null }
-  | { t: 'resign' | 'flag' | 'offer' | 'accept' | 'rematch'; round: number; ply: number }
+  | { t: 'resign' | 'flag' | 'offer' | 'accept' | 'rematch' | 'undo' | 'undo-ok'; round: number; ply: number }
   | { t: 'full' }
   | { t: 'bye' }
   | { t: 'ping' };
@@ -86,6 +86,8 @@ export function parseMessage(data: unknown): Message | null {
     case 'offer':
     case 'accept':
     case 'rematch':
+    case 'undo':
+    case 'undo-ok':
       valid = isCount(data.round) && isCount(data.ply);
       break;
   }

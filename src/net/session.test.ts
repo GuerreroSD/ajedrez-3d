@@ -78,6 +78,12 @@ class Player implements Table {
     this.game[reason](rival);
     return true;
   }
+  takeBack(color: 'w' | 'b'): boolean {
+    const count = this.game.turn === color ? 2 : 1;
+    if (this.game.history.length < count) return false;
+    for (let i = 0; i < count; i++) this.game.undo();
+    return true;
+  }
   agreeDraw = (): void => this.game.agreeDraw();
   isOver = (): boolean => this.game.outcome !== null;
   refresh = (): void => {};
@@ -181,6 +187,40 @@ describe('sesión online', () => {
     host.toasts.at(-1)!.action?.run();
     network.flush();
     expect(same().declared).toBeNull();
+  });
+
+  it('deshace una jugada solo si el rival lo permite', () => {
+    host.play('e2e4');
+    network.flush();
+    host.session.requestUndo();
+    network.flush();
+    expect(same().moves).toEqual(['e2e4']);
+    guest.toasts.at(-1)!.action!.run();
+    network.flush();
+    expect(same().moves).toEqual([]);
+
+    host.play('d2d4');
+    network.flush();
+    guest.play('d7d5');
+    network.flush();
+    host.play('c2c4');
+    network.flush();
+    guest.session.requestUndo();
+    network.flush();
+    host.toasts.at(-1)!.action!.run();
+    network.flush();
+    expect(same().moves).toEqual(['d2d4']);
+  });
+
+  it('mover anula la petición de deshacer', () => {
+    host.play('e2e4');
+    network.flush();
+    host.session.requestUndo();
+    network.flush();
+    guest.play('e7e5');
+    guest.toasts.at(-1)!.action!.run();
+    network.flush();
+    expect(same().moves).toEqual(['e2e4', 'e7e5']);
   });
 
   it('dos finales simultáneos acaban igual en los dos lados', () => {

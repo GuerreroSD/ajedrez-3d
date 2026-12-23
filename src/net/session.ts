@@ -28,6 +28,8 @@ export interface Table {
   /** El rival abandona o agota su tiempo; false si la partida ya había terminado. */
   concede(reason: 'resign' | 'flag'): boolean;
   agreeDraw(): void;
+  /** Retira la última jugada de `color` y la respuesta, si la hay. */
+  takeBack(color: Color): boolean;
   isOver(): boolean;
   /** Ha cambiado la conexión o alguna oferta. */
   refresh(): void;
@@ -61,6 +63,8 @@ export class OnlineSession {
   ended: string | null = null;
   private link: Link;
   private offered: Role | null = null;
+  /** Quién ha pedido deshacer su última jugada. Cualquier jugada anula la petición. */
+  private undoAsked: Role | null = null;
   private rematch = { mine: false, rival: false };
 
   constructor(
@@ -76,7 +80,7 @@ export class OnlineSession {
       },
       down: () => {
         this.connected = false;
-        this.offered = null;
+        this.offered = this.undoAsked = null;
         this.table.refresh();
       },
     });
@@ -103,6 +107,7 @@ export class OnlineSession {
   sendMove(move: string, left: number | null): void {
     // Al mover se rechaza la oferta de tablas del rival; la propia sigue en pie.
     if (this.offered && this.offered !== this.record.role) this.offered = null;
+    this.undoAsked = null;
     this.link.send({ ...this.stamp(), t: 'move', move, left });
   }
 
@@ -120,6 +125,14 @@ export class OnlineSession {
       this.link.send({ ...this.stamp(), t: 'offer' });
       this.table.notify('Has ofrecido tablas.');
     }
+  }
+
+  /** Pide permiso para retirar la última jugada propia. */
+  requestUndo(): void {
+    if (!this.connected || this.table.isOver() || this.undoAsked === this.record.role) return;
+    this.undoAsked = this.record.role;
+    this.link.send({ ...this.stamp(), t: 'undo' });
+    this.table.notify('Has pedido deshacer tu jugada.');
   }
 
   requestRematch(): void {
@@ -205,6 +218,7 @@ export class OnlineSession {
       case 'move':
         // La jugada del rival rechaza la oferta propia.
         if (this.offered === record.role) this.offered = null;
+        this.undoAsked = null;
         // ply cuenta la propia jugada enviada.
         if (message.ply !== ply + 1 || !this.table.move(message.move, message.left)) this.repair();
         break;
@@ -226,6 +240,19 @@ export class OnlineSession {
             if (this.offered && this.offered !== record.role) this.acceptDraw();
           },
         });
+        break;
+      case 'undo':
+        if (message.ply !== ply || this.table.isOver()) break;
+        this.undoAsked = record.role === 'host' ? 'guest' : 'host';
+        this.table.notify('Tu rival pide deshacer su jugada.', {
+          label: 'Permitir',
+          run: () => this.allowUndo(),
+        });
+        break;
+      case 'undo-ok':
+        if (record.role !== 'host') break;
+        if (this.undoAsked === 'host' && message.ply === ply) this.takeBack(record.color);
+        else this.sync();
         break;
       case 'accept':
         if (record.role !== 'host') break;
@@ -255,8 +282,21 @@ export class OnlineSession {
     else this.link.send({ ...this.stamp(), t: 'accept' });
   }
 
+  /** Como con las tablas, solo el anfitrión cambia la partida. */
+  private allowUndo(): void {
+    if (!this.undoAsked || this.undoAsked === this.record.role || !this.connected) return;
+    if (this.record.role === 'host') this.takeBack(opposite(this.record.color));
+    else this.link.send({ ...this.stamp(), t: 'undo-ok' });
+  }
+
+  private takeBack(color: Color): void {
+    this.offered = this.undoAsked = null;
+    this.table.takeBack(color);
+    this.sync();
+  }
+
   private agree(): void {
-    this.offered = null;
+    this.offered = this.undoAsked = null;
     this.table.agreeDraw();
     this.sync();
   }
@@ -265,7 +305,7 @@ export class OnlineSession {
     const { record, rematch } = this;
     if (record.role !== 'host' || !rematch.mine || !rematch.rival) return;
     this.rematch = { mine: false, rival: false };
-    this.offered = null;
+    this.offered = this.undoAsked = null;
     record.round++;
     record.color = opposite(record.color);
     record.state = EMPTY;
@@ -283,7 +323,7 @@ export class OnlineSession {
     record.token = hello.token;
     this.link.accept(from);
     this.connected = true;
-    this.offered = null;
+    this.offered = this.undoAsked = null;
     const state = this.table.state();
     record.state =
       hello.round === record.round ? merge(state, hello.state, opposite(record.color)) : state;
@@ -296,7 +336,7 @@ export class OnlineSession {
   private adopt(sync: Extract<Message, { t: 'sync' }>): void {
     const { record } = this;
     if (sync.round !== record.round) this.rematch = { mine: false, rival: false };
-    this.offered = null;
+    this.offered = this.undoAsked = null;
     const next = { round: sync.round, color: sync.color, time: sync.time, state: sync.state };
     if (!this.table.load({ ...record, ...next })) {
       this.finish('No se ha podido cargar la partida del rival');

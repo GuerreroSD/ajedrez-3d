@@ -11,11 +11,18 @@ const QUALITY: Record<Quality, { pixelRatio: number; shadow: number; reflections
   high: { pixelRatio: 2, shadow: 2048, reflections: true },
 };
 
-/** Resolución relativa mientras hay movimiento; en reposo siempre se dibuja a tamaño completo. */
-const MOTION_SCALES = [1, 0.8, 0.65, 0.5, 0.4];
-const SLOW_FRAME = 1 / 45;
-/** Fotogramas lentos seguidos antes de bajar la resolución. */
-const SLOW_LIMIT = 4;
+/**
+ * Si el equipo no llega, se baja un poco la resolución. En calidad media y alta el cambio es
+ * permanente y nunca por debajo de un píxel real por píxel de página: alternar entre nítido y
+ * borroso molesta más que perder algo de detalle. En baja solo se nota al girar la cámara.
+ */
+const STEP = 0.8;
+const MAX_LEVEL = 3;
+const SLOW_FRAME = 1 / 26;
+/** Fotogramas en movimiento que se miden antes de decidir. */
+const SAMPLE = 24;
+/** Segundos de cámara quieta antes de recuperar la nitidez. */
+const SETTLE = 0.15;
 
 /** true si el navegador dibuja con el procesador, sin tarjeta gráfica. */
 export function isSoftwareRendering(): boolean {
@@ -27,8 +34,12 @@ export function isSoftwareRendering(): boolean {
   return /basic render|swiftshader|llvmpipe|software/i.test(gpu);
 }
 
-/** Radio que debe caber siempre en pantalla, también en móviles en vertical. */
-const FIT_RADIUS = 5;
+/** Puntos que deben verse siempre: las esquinas del tablero y lo alto de las piezas del fondo. */
+const FIT_POINTS = [-4.6, 4.6].flatMap((x) => [
+  new THREE.Vector3(x, 0, 4.6),
+  new THREE.Vector3(x * 0.85, 1.6, -3.5),
+  new THREE.Vector3(x, 0, -4.6),
+]);
 
 export interface Stage {
   scene: THREE.Scene;
@@ -77,7 +88,7 @@ export function createStage(canvas: HTMLCanvasElement, antialias: boolean): Stag
   table.receiveShadow = true;
   scene.add(table);
 
-  const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 100);
+  const camera = new THREE.PerspectiveCamera(42, 1, 1, 100);
   const controls = new OrbitControls(camera, canvas);
   controls.enableDamping = true;
   controls.enablePan = false;
@@ -85,50 +96,103 @@ export function createStage(canvas: HTMLCanvasElement, antialias: boolean): Stag
   controls.maxPolarAngle = Math.PI * 0.47; // No bajar de la mesa.
 
   let dirty = true;
+  let started = false;
+  /** La persona ha movido la cámara: ya no se recoloca sola. */
+  let framedByUser = false;
+  let dragging = false;
+  let low = false;
   let maxPixelRatio = 1;
-  let motionLevel = 0;
+  let level = 0;
   let reducedNow = false;
-  let slowFrames = 0;
+  let stillFor = Infinity;
+  let samples: number[] = [];
 
-  function applyPixelRatio(moving: boolean): void {
-    reducedNow = moving && motionLevel > 0;
-    const scale = reducedNow ? MOTION_SCALES[motionLevel] : 1;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, maxPixelRatio) * scale);
+  function render(): void {
+    dirty = false;
+    renderer.render(scene, camera);
   }
 
-  /** Si los fotogramas tardan demasiado, baja la resolución durante el movimiento. */
+  /** Cambiar la resolución vacía el lienzo: hay que dibujar antes de que se muestre. */
+  function applyPixelRatio(): void {
+    const full = Math.min(window.devicePixelRatio, maxPixelRatio);
+    const reduced = full * STEP ** level;
+    const ratio = low ? (reducedNow ? reduced : full) : Math.max(reduced, Math.min(1, full));
+    if (Math.abs(ratio - renderer.getPixelRatio()) < 0.001) return;
+    renderer.setPixelRatio(ratio);
+    dirty = true;
+  }
+
   function adapt(dt: number): void {
     if (dt > 0.3) return; // Pestaña oculta o pausa del sistema, no lentitud.
-    slowFrames = dt > SLOW_FRAME ? slowFrames + 1 : 0;
-    if (slowFrames >= SLOW_LIMIT && motionLevel < MOTION_SCALES.length - 1) {
-      motionLevel++;
-      slowFrames = 0;
-      applyPixelRatio(true);
+    samples.push(dt);
+    if (samples.length < SAMPLE) return;
+    // La mediana ignora los tirones sueltos.
+    const median = samples.sort((a, b) => a - b)[SAMPLE >> 1];
+    samples = [];
+    if (median > SLOW_FRAME && level < MAX_LEVEL) {
+      level++;
+      applyPixelRatio();
     }
   }
 
-  function resize(initial = false): void {
-    const { clientWidth: width, clientHeight: height } = canvas;
-    if (width === 0 || height === 0) return;
-    applyPixelRatio(false);
-    renderer.setSize(width, height, false);
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    dirty = true;
-
-    const halfV = THREE.MathUtils.degToRad(camera.fov / 2);
-    const halfH = Math.atan(Math.tan(halfV) * camera.aspect);
-    const fit = FIT_RADIUS / Math.sin(Math.min(halfV, halfH));
-    controls.maxDistance = Math.max(22, fit * 1.2);
-    if (initial) camera.position.setFromSphericalCoords(fit, Math.PI * 0.21, 0);
+  /** Acerca la cámara todo lo posible sin que se salga nada. */
+  function frame(): void {
+    // En vertical se mira más desde arriba: las casillas quedan más grandes.
+    const polar = Math.PI * (camera.aspect < 1 ? 0.13 : 0.21);
+    const theta = controls.getAzimuthalAngle();
+    const probe = camera.clone();
+    const point = new THREE.Vector3();
+    const fits = (distance: number) => {
+      probe.position.setFromSphericalCoords(distance, polar, 0);
+      probe.lookAt(0, 0, 0);
+      probe.updateMatrixWorld();
+      return FIT_POINTS.every((p) => {
+        point.copy(p).project(probe);
+        // Arriba se deja sitio para el texto de estado.
+        return Math.abs(point.x) < 0.98 && point.y < 0.88 && point.y > -0.97;
+      });
+    };
+    let near = 6;
+    let far = 80;
+    for (let i = 0; i < 20; i++) {
+      const middle = (near + far) / 2;
+      if (fits(middle)) far = middle;
+      else near = middle;
+    }
+    controls.maxDistance = Math.max(22, far * 1.2);
+    camera.position.setFromSphericalCoords(far, polar, theta);
+    controls.update();
   }
 
-  resize(true);
+  function resize(): void {
+    const { clientWidth: width, clientHeight: height } = canvas;
+    if (width === 0 || height === 0) return;
+    applyPixelRatio();
+    renderer.setSize(width, height, false);
+    const aspect = width / height;
+    // Al girar el móvil el encuadre anterior ya no sirve.
+    if (aspect < 1 !== camera.aspect < 1) framedByUser = false;
+    camera.aspect = aspect;
+    camera.updateProjectionMatrix();
+
+    if (!framedByUser) frame();
+    if (started) render();
+    else dirty = true;
+  }
+
+  resize();
   new ResizeObserver(() => resize()).observe(canvas);
 
   let turning: { from: number; delta: number; t: number } | null = null;
   // Si la persona mueve la cámara, el giro automático se interrumpe.
-  controls.addEventListener('start', () => (turning = null));
+  controls.addEventListener('start', () => {
+    turning = null;
+    dragging = true;
+  });
+  controls.addEventListener('end', () => (dragging = false));
+  controls.addEventListener('change', () => {
+    if (dragging) framedByUser = true;
+  });
 
   function setAzimuth(theta: number): void {
     const spherical = new THREE.Spherical().setFromVector3(camera.position);
@@ -143,7 +207,10 @@ export function createStage(canvas: HTMLCanvasElement, antialias: boolean): Stag
     setQuality(quality) {
       const { pixelRatio, shadow, reflections: reflect } = QUALITY[quality];
       maxPixelRatio = pixelRatio;
-      motionLevel = quality === 'low' ? 2 : 0;
+      low = quality === 'low';
+      level = low ? 1 : 0;
+      reducedNow = false;
+      samples = [];
       scene.environment = reflect ? reflections : null;
       ambient.visible = !reflect;
       renderer.shadowMap.needsUpdate = true;
@@ -174,6 +241,7 @@ export function createStage(canvas: HTMLCanvasElement, antialias: boolean): Stag
     start(tick) {
       let last = performance.now();
       let wasMoving = false;
+      started = true;
       renderer.setAnimationLoop(() => {
         const now = performance.now();
         const dt = (now - last) / 1000;
@@ -188,18 +256,22 @@ export function createStage(canvas: HTMLCanvasElement, antialias: boolean): Stag
         // La misma inercia con pocos o muchos fotogramas por segundo.
         controls.dampingFactor = 1 - 0.95 ** (dt * 60);
         const moved = controls.update();
-        const moving = animating || moved || turning !== null;
-        if (!moving && !dirty && !reducedNow) {
+        const cameraMoving = moved || turning !== null;
+        const moving = animating || cameraMoving;
+        stillFor = cameraMoving ? 0 : stillFor + dt;
+        if (low && reducedNow !== stillFor < SETTLE) {
+          reducedNow = !reducedNow;
+          applyPixelRatio();
+        }
+        if (!moving && !dirty) {
           wasMoving = false;
           return;
         }
         if (animating) renderer.shadowMap.needsUpdate = true;
         // El primer fotograma tras una pausa no mide nada útil.
         if (moving && wasMoving) adapt(dt);
-        if (moving !== reducedNow && motionLevel > 0) applyPixelRatio(moving);
         wasMoving = moving;
-        dirty = false;
-        renderer.render(scene, camera);
+        render();
       });
     },
   };

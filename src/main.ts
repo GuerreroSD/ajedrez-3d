@@ -25,7 +25,7 @@ import {
 import { createBoard } from './scene/board';
 import { Effects } from './scene/effects';
 import { Highlights } from './scene/highlights';
-import { createPicker } from './scene/picker';
+import { createPicker, type Picked } from './scene/picker';
 import { setPieceDetail } from './scene/pieces';
 import { PieceSet } from './scene/pieceSet';
 import { createStage, isSoftwareRendering } from './scene/stage';
@@ -123,7 +123,8 @@ function names(): Record<Color, string> {
 /** Número de jugadas a deshacer para devolver el turno a la persona; 0 si no se puede. */
 function undoCount(): number {
   const played = game.history.length;
-  if (online || game.outcome?.reason === 'timeout') return 0;
+  if (game.outcome?.reason === 'timeout') return 0;
+  if (online && (!online.connected || game.outcome)) return 0;
   if (config.mode === 'human') return Math.min(played, 1);
   const count = game.turn === config.humanColor ? 2 : 1;
   return count <= played ? count : 0;
@@ -145,7 +146,6 @@ function refresh(): void {
   panel.setEnabled('undo', undoCount() > 0);
   panel.setEnabled('hint', !game.outcome && !isAiTurn());
   panel.setEnabled('resign', !game.outcome && game.history.length > 0 && (!online || online.connected));
-  panel.setVisible('undo', !online);
   panel.setVisible('hint', !online);
   panel.setVisible('online', online !== null);
   if (online) {
@@ -312,6 +312,10 @@ async function showHint(): Promise<void> {
 function undo(): void {
   const count = undoCount();
   if (count === 0) return;
+  if (online) {
+    online.requestUndo();
+    return;
+  }
   announced = null;
   engine.stop();
   effects.clear();
@@ -430,6 +434,16 @@ const table: Table = {
     changed();
     return true;
   },
+  takeBack(color) {
+    const count = game.turn === color ? 2 : 1;
+    if (game.outcome || game.history.length < count) return false;
+    for (let i = 0; i < count; i++) {
+      const move = game.undo()!;
+      pieces.apply(game.position(), { from: move.to, to: move.from });
+    }
+    changed();
+    return true;
+  },
   agreeDraw() {
     game.agreeDraw();
     changed();
@@ -525,24 +539,40 @@ const canMove = (square: Square) => isOwn(square) && game.movesFrom(square).leng
 const isTarget = (square: Square) =>
   selected !== null && game.movesFrom(selected).some((move) => move.to === square);
 
+/**
+ * Destino del clic. Si se ha tocado una pieza cuenta su casilla; la que tapa solo cuenta al
+ * acertar en su marca, para no mover sin querer.
+ */
+function targetOf({ piece, board: square, centered }: Picked): Square | null {
+  if (piece && isTarget(piece)) return piece;
+  return square && (!piece || centered) && isTarget(square) ? square : null;
+}
+
+function ownOf(...squares: (Square | null)[]): Square | null {
+  const found = squares.filter((square) => square !== null);
+  return found.find(canMove) ?? found.find(isOwn) ?? null;
+}
+
 createPicker(
   canvas,
   stage.camera,
   { pieces: pieces.group, board },
   {
-    click(squares) {
-      const target = squares.find(isTarget);
+    click(picked) {
+      const target = targetOf(picked);
       if (selected && target) {
         void tryMove(selected, target);
         return;
       }
       // Una pieza alta sin jugadas no debe tapar a la que sí puede moverse.
-      const own = squares.find(canMove) ?? squares.find(isOwn) ?? null;
+      const { piece, board: square } = picked;
+      const own = selected !== null && piece === selected ? piece : ownOf(piece, square);
       selected = own === selected ? null : own;
       refresh();
     },
-    hover(squares) {
-      canvas.style.cursor = squares.some((s) => isOwn(s) || isTarget(s)) ? 'pointer' : 'grab';
+    hover(picked) {
+      const useful = targetOf(picked) ?? ownOf(picked.piece, picked.board);
+      canvas.style.cursor = useful ? 'pointer' : 'grab';
     },
   },
 );

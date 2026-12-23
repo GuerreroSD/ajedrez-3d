@@ -75,6 +75,10 @@ button.primary:hover {
   width: 100%;
   height: 100%;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
 }
 
 #status {
@@ -157,7 +161,10 @@ h1 {
 
 .captured {
   grid-column: 1 / -1;
-  min-height: 22px;
+  /* Altura fija: si el panel creciera, el tablero saltaría. */
+  height: 24px;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--muted);
   font-size: 14px;
 }
@@ -203,8 +210,7 @@ h1 {
   font-weight: 600;
 }
 
-#actions button:first-child,
-#actions [data-action='online'] {
+#actions button:first-child {
   grid-column: span 2;
 }
 
