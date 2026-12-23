@@ -9,6 +9,13 @@ const QUALITIES: [Quality, string][] = [
   ['low', 'Baja'],
 ];
 
+const SOURCE = 'https://github.com/GuerreroSD/ajedrez-3d';
+const LICENSES = `${import.meta.env.BASE_URL}licenses/`;
+
+function link(text: string, href: string): HTMLElement {
+  return el('a', { href, target: '_blank', rel: 'noopener' }, text);
+}
+
 /** Los cambios se aplican al momento mediante `onChange`. */
 export async function openSettings(
   current: Settings,
@@ -40,6 +47,21 @@ export async function openSettings(
   await openDialog<true>({ label: 'Ajustes', className: 'settings' }, (close) => [
     el('h2', {}, 'Ajustes'),
     form,
+    el(
+      'p',
+      { className: 'credits' },
+      'Software libre sin garantía, © 2026 Luis, con licencia ',
+      link('GPL-3.0', `${LICENSES}ajedrez-3d.txt`),
+      '. ',
+      link('Código fuente', SOURCE),
+      '. Usa ',
+      link('Stockfish.js 19', 'https://github.com/nmrugg/stockfish.js'),
+      ' (GPL-3.0), ',
+      link('Three.js', `${LICENSES}three.txt`),
+      ' (MIT) y ',
+      link('chess.js', `${LICENSES}chess.js.txt`),
+      ' (BSD-2-Clause).',
+    ),
     el(
       'div',
       { className: 'dialog-buttons' },

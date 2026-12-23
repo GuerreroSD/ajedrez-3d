@@ -256,6 +256,16 @@ dialog p {
   padding: 9px 18px;
 }
 
+dialog .credits {
+  margin-top: 18px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.credits a {
+  color: inherit;
+}
+
 fieldset {
   display: flex;
   flex-wrap: wrap;
